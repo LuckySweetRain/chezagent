@@ -22,18 +22,20 @@ it.each(["../file","/file","C:drive","nested/../file","nested\\file","file:strea
 it.each(["1","2"])("rejects hard and symbolic link headers (%s)", type => {
   expect(()=>readTar(headerFixture("source/file",type))).toThrow(/type/);
 });
-it("exchanges long UTF-8 paths with the system tar implementation", async () => {
+it("exchanges long UTF-8 paths with an external tar implementation", async () => {
   const dir = await fixture();
+  const tar = process.env.CHEZAGENT_TEST_TAR ?? "tar";
   const name = "skills/" + "long-component-0123456789/".repeat(6) + "中文.txt";
-  const bundle = path.join(dir,"out.tar.gz"), extracted = path.join(dir,"extracted");
+  const tarDir = path.relative(process.cwd(), dir).split(path.sep).join("/");
+  const bundle = tarDir + "/out.tar.gz", extracted = tarDir + "/extracted";
   const data = Buffer.from("portable");
   await mkdir(extracted);
   await writeFile(bundle, createTar(new Map([[name,data]])));
-  const result = await command(dir,"tar",["-xzf",bundle,"-C",extracted]);
+  const result = await command(dir,tar,["-xzf",bundle,"-C",extracted]);
   expect(result.status,result.output).toBe(0);
   expect(await readFile(path.join(extracted,name))).toEqual(data);
-  const external = path.join(dir,"system.tar.gz");
-  const packed = await command(dir,"tar",["--format","pax","-czf",external,"-C",extracted,name]);
+  const external = tarDir + "/system.tar.gz";
+  const packed = await command(dir,tar,["--format","pax","-czf",external,"-C",extracted,name]);
   expect(packed.status,packed.output).toBe(0);
   expect(readTar(await readFile(external)).get(name)).toEqual(data);
 });

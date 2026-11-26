@@ -11,6 +11,8 @@ jobs:
       matrix:
         os: [ubuntu-latest, macos-latest, windows-latest]
     runs-on: ${{ matrix.os }}
+    env:
+      CHEZMOI_VERSION: 2.74.2
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -20,17 +22,40 @@ jobs:
         if: runner.os != 'Windows'
         shell: bash
         run: |
-          sh -c "$(curl -fsLS https://get.chezmoi.io)" -- -b "$RUNNER_TEMP/bin" v2.74.2
-          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+          case "$RUNNER_OS" in
+            Linux) os=linux ;;
+            macOS) os=darwin ;;
+          esac
+          case "$RUNNER_ARCH" in
+            X64) arch=amd64 ;;
+            ARM64) arch=arm64 ;;
+          esac
+          bin="$RUNNER_TEMP/chezmoi-bin"
+          archive="$RUNNER_TEMP/chezmoi.tar.gz"
+          mkdir -p "$bin"
+          curl --fail --silent --show-error --location --retry 3 \
+            "https://github.com/twpayne/chezmoi/releases/download/v${CHEZMOI_VERSION}/chezmoi_${CHEZMOI_VERSION}_${os}_${arch}.tar.gz" \
+            -o "$archive"
+          tar -xzf "$archive" -C "$bin" chezmoi
+          echo "$bin" >> "$GITHUB_PATH"
       - name: Install chezmoi on Windows
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
           $archive = Join-Path $env:RUNNER_TEMP 'chezmoi.zip'
-          Invoke-WebRequest 'https://github.com/twpayne/chezmoi/releases/download/v2.74.2/chezmoi_2.74.2_windows_amd64.zip' -OutFile $archive
+          $version = $env:CHEZMOI_VERSION
+          Invoke-WebRequest "https://github.com/twpayne/chezmoi/releases/download/v$version/chezmoi_${version}_windows_amd64.zip" -OutFile $archive
           $binDir = Join-Path $env:RUNNER_TEMP 'chezmoi-bin'
           Expand-Archive -LiteralPath $archive -DestinationPath $binDir
           $binDir | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+      - name: Select Git for Windows tar for the UTF-8 archive test
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $tar = Join-Path $env:ProgramFiles 'Git/usr/bin/tar.exe'
+          if (!(Test-Path -LiteralPath $tar -PathType Leaf)) { throw "Git for Windows tar not found: $tar" }
+          "CHEZAGENT_TEST_TAR=$tar" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+          "LC_ALL=C.UTF-8" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
       - run: chezmoi --version
       - run: npm ci
       - run: npm run typecheck
