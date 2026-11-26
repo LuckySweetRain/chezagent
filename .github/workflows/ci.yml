@@ -1,0 +1,38 @@
+name: CI
+on: [push, pull_request]
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install chezmoi on Unix
+        if: runner.os != 'Windows'
+        shell: bash
+        run: |
+          sh -c "$(curl -fsLS https://get.chezmoi.io)" -- -b "$RUNNER_TEMP/bin" v2.74.2
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+      - name: Install chezmoi on Windows
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $archive = Join-Path $env:RUNNER_TEMP 'chezmoi.zip'
+          Invoke-WebRequest 'https://github.com/twpayne/chezmoi/releases/download/v2.74.2/chezmoi_2.74.2_windows_amd64.zip' -OutFile $archive
+          $binDir = Join-Path $env:RUNNER_TEMP 'chezmoi-bin'
+          Expand-Archive -LiteralPath $archive -DestinationPath $binDir
+          $binDir | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+      - run: chezmoi --version
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm run build
+      - run: npm test

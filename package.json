@@ -1,0 +1,43 @@
+{
+  "name": "chezagent",
+  "version": "0.1.0",
+  "description": "Migrate AI coding agent configurations with portable chezmoi bundles.",
+  "type": "module",
+  "license": "MIT",
+  "author": "LuchySweetRain",
+  "engines": {
+    "node": ">=18.18.0"
+  },
+  "bin": {
+    "chezagent": "./bin/chezagent.js",
+    "cza": "./bin/chezagent.js"
+  },
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "files": [
+    "bin",
+    "dist",
+    "README.zh-CN.md"
+  ],
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json",
+    "build": "tsc -p tsconfig.build.json",
+    "postbuild": "node -e \"require('node:fs').chmodSync('bin/chezagent.js', 0o755)\"",
+    "pretest": "npm run build",
+    "test": "vitest run",
+    "prepack": "npm run build"
+  },
+  "dependencies": {
+    "commander": "^12.1.0",
+    "picocolors": "^1.1.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "typescript": "^5.6.0",
+    "vitest": "^3.0.0"
+  }
+}
