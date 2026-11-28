@@ -2,35 +2,88 @@
 
 [![Version](https://img.shields.io/badge/version-0.1.0-blue)](./package.json) [![Node.js](https://img.shields.io/badge/node-%E2%89%A518.18-43853d)](./package.json) [![License: MIT](https://img.shields.io/badge/license-MIT-lightgrey)](./LICENSE) · [简体中文](./README.zh-CN.md)
 
-Move your coding agents’ rules, skills and configuration to another machine in one `.chezagent.tar.gz` file. On the destination, inspect a conflict, view its diff, and decide whether to keep, replace or back up your local copy. Both `chezagent` and `cza` run the same CLI on Windows, macOS and Linux.
+Move your coding agents’ rules, skills and configuration to another machine in one `.chezagent.tar.gz` file. Both `chezagent` and `cza` run the same CLI on Windows, macOS and Linux.
 
-## Installation
+## Pack all your agents
 
-The published CLI requires Node.js 18.18 or later. To build and test from this checkout, use Node.js 22 as in CI:
+If you already have `cza`, open a terminal in the directory where you want to save the archive.
 
 ```sh
+cza pack --redact-secrets
+```
+
+With no `--agents` filter, chezagent looks in the current user's home for every supported agent. It writes one file named `chezagent-bundle-YYYYMMDD-HHmmss.chezagent.tar.gz` in the current directory and prints its full path. Install the agents and any programs their tools invoke separately on the destination. [See which files each agent contributes.](#what-gets-collected)
+
+To see what will go into the archive first, run `cza scan` for file counts and sizes by agent, or `cza scan --json` for individual home-relative paths and warnings. Scanning is read-only. The redaction option replaces recognized plaintext credentials in the exported files. The archive is unencrypted and detection is heuristic, so review the contents before sharing.
+
+## Install the CLI from GitHub
+
+Use Git, npm and Node.js 22 to build from source on each machine where you need the CLI. If you already have the checkout, start at `npm ci` in its root. The built CLI requires Node.js 18.18 or newer.
+
+```sh
+git clone https://github.com/LuckySweetRain/chezagent.git
+cd chezagent
 npm ci
 npm run build
 npm link
+cza --version
 cza doctor
 ```
 
-For a registry-published release, use `npm install --global chezagent@0.1.0`. To try the checkout without linking it, use `node ./bin/chezagent.js` after building. Native chezmoi is optional. The doctor command reports its version and prints an installation command for your OS.
+`npm link` makes `cza` available from other directories. To run from the checkout, skip the linking step and use `node ./bin/chezagent.js doctor` after building. Replace `cza` with `node ./bin/chezagent.js` in any command you run from that directory. The `doctor` output shows the Node.js version, detected agents and whether native chezmoi is available. The CLI has a built-in renderer for machines without chezmoi.
 
-## Move to a new machine
+## Restore on another machine
+
+**On the source machine**, the following command packs all supported agents under a name you choose. If you already created a timestamped bundle, use its filename in the remaining steps.
 
 ```sh
-# On the source machine
-cza scan
-cza pack --agents codex,claude-code --redact-secrets -o team.chezagent.tar.gz
-
-# Copy the bundle to the destination, then run
-cza inspect team.chezagent.tar.gz
-cza apply team.chezagent.tar.gz --dry-run
-cza apply team.chezagent.tar.gz --conflict backup
+cza pack --redact-secrets -o agents.chezagent.tar.gz
 ```
 
-Omit `--agents` to discover every supported agent. A bare `cza pack` creates `chezagent-bundle-YYYYMMDD-HHmmss.chezagent.tar.gz` in the current directory. Choose a fresh output name for each export.
+**On the destination**, install the CLI, copy the bundle over and open a terminal in the directory containing it. Check which files the archive contains and preview how they compare with your home directory.
+
+```sh
+cza inspect agents.chezagent.tar.gz
+cza apply agents.chezagent.tar.gz --dry-run
+```
+
+`inspect` verifies the archive and lists its target paths. In the preview, `new` means the file will be created, `unchanged` means the contents already match, and `conflict` means the destination contains different bytes. Apply the bundle with `--conflict backup` to keep a copy of each conflicting local file.
+
+```sh
+cza apply agents.chezagent.tar.gz --conflict backup
+```
+
+After importing, sign in to agents that need an account and supply any credential values replaced by `[REDACTED]`. If you changed operating systems, check machine-specific tool commands and executable paths in the restored configuration.
+
+### Try a restore in a separate directory
+
+From the bundle directory, use a fresh folder for a trial import. The first command previews the files. The second writes them under `./test/results/restore-preview`, where you can open the resulting configuration.
+
+```sh
+cza apply agents.chezagent.tar.gz --target-home ./test/results/restore-preview --dry-run
+cza apply agents.chezagent.tar.gz --target-home ./test/results/restore-preview --conflict skip
+```
+
+For the final restore, apply the original bundle again and omit `--target-home`. This renders portable home paths for your actual home directory.
+
+### Select agents or add your own files
+
+| Task | Command |
+| --- | --- |
+| List the files selected for Codex | `cza scan --agents codex --json` |
+| Export just Codex and Claude Code | `cza pack --agents "codex,claude-code" --redact-secrets -o team.chezagent.tar.gz` |
+| Preview just the Codex files in an all-agent bundle | `cza apply agents.chezagent.tar.gz --agents codex --dry-run` |
+
+Quote comma-separated IDs so PowerShell also passes them as one argument. Keep the same filter when you run the actual import.
+
+Suppose you also keep shared rules in `.config/team-agent/rules` under your home directory. Pack that directory alongside Codex, then preview both groups on the destination.
+
+```sh
+cza pack --agents codex --include .config/team-agent/rules --redact-secrets -o codex-team.chezagent.tar.gz
+cza apply codex-team.chezagent.tar.gz --agents "codex,custom" --dry-run
+```
+
+Additional files outside the built-in list appear under the agent ID `custom` and retain their home-relative locations. An unfiltered import restores all groups. When importing with a filter, include `custom` to restore those additional files. To scan or pack just your explicit paths, use `--agents custom` with `--include`.
 
 ## What gets collected
 
@@ -60,13 +113,28 @@ Caches, sessions, private local settings, logs, databases, dependency directorie
 | `sync-chezmoi` | All scan options, `--source-dir <path>`, `--redact-secrets`, `--no-portable-paths`, `--conflict <policy>`, `-y, --yes`, `--dry-run` |
 | `doctor` | `--home <path>`, `--json` |
 
-`--include` adds explicitly named custom paths to a scan, including when built-in agents are filtered. `--allow-sensitive` permits credential filenames in these custom paths. Secret warnings identify the file and category. `--redact-secrets` replaces recognized values with `[REDACTED]`; configure fresh credentials on the destination. Detection is heuristic. Bundles and source trees contain plaintext, so review their contents before sharing.
+Use `cza <command> --help` for the options of one command. `--home` changes the root for discovery and all `--include` paths. `--target-home` changes the root for restored files. `--allow-sensitive` permits credential filenames in explicitly included custom paths. Secret warnings identify the file and category. A plain `cza pack` preserves recognized credentials in the files it collects.
 
 ### Conflicts
 
 The default policy, `ask`, prompts for differing files. Press **d** for a unified text diff, **o** to overwrite, **s** to skip, **b** to back up and overwrite, **a** to overwrite all remaining conflicts, **n** to skip all remaining conflicts, or **q** to quit. Decisions are collected before any destination writes. Quitting at any prompt leaves the destination untouched. Matching bytes count as unchanged.
 
-For unattended imports, set `--conflict skip`, `--conflict backup`, or `--conflict overwrite`. `-y` selects overwrite. The backup policy preserves the old bytes in a sibling file named `<name>.chezagent-bak-<timestamp>-<id>`. A dry run reports planned changes and unresolved conflicts without creating the target directory. Once writing begins, an I/O failure can leave previously completed files in place.
+| Conflict policy | What happens when an existing file differs |
+| --- | --- |
+| `ask` (default) | Choose interactively for each conflict. |
+| `skip` | Keep the existing file. Missing files still get installed. |
+| `backup` | Save the old file alongside the new copy as `<name>.chezagent-bak-<timestamp>-<id>`, then install the incoming file. |
+| `overwrite` or `-y` | Replace the existing file. |
+
+For unattended imports, choose `skip`, `backup` or `overwrite`. A dry run reports planned changes and unresolved conflicts without creating the target directory. Once writing begins, an I/O failure can leave previously completed files in place.
+
+### Common questions
+
+| Symptom | What to check |
+| --- | --- |
+| An expected agent or file is missing. | Run `cza scan --json`. Check the reported home directory, the managed paths above and any warnings about links. A project-specific instruction file can be added with `--include` if it lives under the selected home. |
+| Packing reports `EEXIST`. | Choose a new output filename or omit `-o` to get a timestamped name. Each export requires a fresh path. |
+| I want to see the proposed changes to a file. | Run `cza apply` with the bundle filename in an interactive terminal. At the conflict prompt, enter `d` for a diff, then choose what to keep. |
 
 ## Bundle and chezmoi integration
 
@@ -90,11 +158,11 @@ The `empty_` attribute keeps zero-byte files present, and `.literal` preserves f
 
 `--engine auto` uses installed chezmoi with a temporary source, destination, config, cache and persistent state. The config supplies the requested target home. Without chezmoi, the built-in engine handles the supported home, OS, architecture and literal-brace expressions. A forced native engine reports installation or rendering failures.
 
-To keep using your existing chezmoi workflow:
+If you already manage dotfiles with chezmoi, you can write selected files directly to its local source directory. Run `chezmoi diff` to review how those files compare with your home.
 
 ```sh
-cza sync-chezmoi --agents codex,cursor --dry-run
-cza sync-chezmoi --agents codex,cursor --conflict backup
+cza sync-chezmoi --agents "codex,cursor" --redact-secrets --dry-run
+cza sync-chezmoi --agents "codex,cursor" --redact-secrets --conflict backup
 chezmoi diff
 ```
 
